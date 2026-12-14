@@ -134,9 +134,10 @@ Sessions view, and thumbs up/down arrive as a `user-feedback` score on the
 turn's trace. What each span records is in
 [chatbot/README.md](../chatbot/README.md#tracing-to-langfuse).
 
-Traces contain questions, tool arguments, retrieved text and answers. The
-cloud free tier is fine for the synthetic demo data (decision D6). For real
-company data, self-host it.
+Content capture defaults to off. Set `TRACING_CAPTURE_CONTENT=true` in `.env`
+only when the configured Langfuse project may receive full model requests,
+answers, tool arguments and retrieved content. Restart the CLI or recreate the
+backend container for new traces. For real company data, self-host Langfuse.
 
 ## Self-hosting Langfuse
 

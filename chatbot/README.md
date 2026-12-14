@@ -370,6 +370,12 @@ sends OTLP/HTTP protobuf to `/api/public/otel/v1/traces` with Basic authenticati
 and the v4 ingestion header, following the
 [Langfuse OpenTelemetry integration](https://langfuse.com/integrations/native/opentelemetry).
 
+For content debugging, set `TRACING_CAPTURE_CONTENT=true` in `.env` and restart
+the CLI or recreate the backend container. This sends questions, final answers,
+model requests (including system prompts and history), model responses, tool
+arguments and results to the configured Langfuse project for new turns.
+Use only with data approved for that destination. The default is `false`.
+
 Each call to `respond()` creates a trace containing a `session` root and a
 `turn` child. LLM generations and tool executions are children of the turn.
 The session UUID and internal user UUID are attached to every span, so separate
@@ -377,8 +383,8 @@ turn traces appear together in Langfuse's session view. The OpenTelemetry trace
 ID is saved on the turn and included in streamed events and logs.
 
 Generation spans include provider/model, input/output/cache token counts,
-stop reason, latency and time to first text. Tool spans include arguments,
-result size, latency and error status. Cached tokens are represented as
+stop reason, latency and time to first text. Tool spans include result size, latency and
+error status. Cached tokens are represented as
 exclusive usage categories in Langfuse to avoid double counting. Priced
 generations report `chatbot.cost_usd`, `chatbot.cost_calculated=true` and
 Langfuse cost details. An unpriced generation has `chatbot.cost_calculated=false`.

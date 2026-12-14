@@ -136,10 +136,36 @@ async def test_span_tree_usage_and_persisted_trace_id(
         "input_cache_write_tokens": 3,
     }
     tool_span = spans[1].attributes or {}
-    assert json.loads(str(tool_span["langfuse.observation.input"])) == {"query": "value"}
+    for item in spans:
+        for key in (
+            "langfuse.observation.input",
+            "langfuse.observation.output",
+            "langfuse.trace.input",
+            "langfuse.trace.output",
+        ):
+            assert key not in (item.attributes or {})
     size = tool_span["chatbot.tool.result_bytes"]
     assert isinstance(size, int) and size > 0
     assert tool_span["chatbot.tool.is_error"] is False
+
+
+async def test_content_capture(telemetry: tuple[Tracing, InMemorySpanExporter]) -> None:
+    tracing, exporter = telemetry
+    tracing.capture_content = True
+    chatbot, _, user, session = await agent(
+        tracing, [tool(), [LLMTextDelta(text="Final "), *answer()]]
+    )
+    events = [event async for event in chatbot.respond(session.id, "Find", user)]
+    assert isinstance(events[-1], TurnCompleted)
+    first, lookup, last, turn, root = [s.attributes or {} for s in exporter.get_finished_spans()]
+    inp, out = "langfuse.observation.input", "langfuse.observation.output"
+    assert "Find" in str(first[inp])
+    assert json.loads(str(first[out]))["tool_calls"][0]["name"] == "lookup"
+    assert json.loads(str(lookup[inp])) == {"query": "value"}
+    assert "value" in str(lookup[out])
+    assert "value" in str(last[inp])
+    assert last[out] == turn[out] == root[out] == root["langfuse.trace.output"] == "Final Answer"
+    assert turn[inp] == root[inp] == root["langfuse.trace.input"] == "Find"
 
 
 async def test_tool_errors_are_traced_but_recovery_completes_turn(

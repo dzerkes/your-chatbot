@@ -119,11 +119,17 @@ class Agent:
         async with lock:
             turn = Turn(session_id=session_id, trace_id=uuid4().hex)
             with (
-                self.tracing.turn(turn, user) as span,
+                self.tracing.turn(turn, user, user_message) as span,
                 log_context(session_id=session_id, turn_id=turn.id, trace_id=turn.trace_id),
             ):
                 async with aclosing(self._respond(turn, user_message, user, limits)) as events:
                     async for event in events:
+                        if self.tracing.capture_content:
+                            if isinstance(event, TextDelta):
+                                span.answer_parts.append(event.text)
+                            elif isinstance(event, ToolCallStarted):
+                                # Only the final answer belongs on the turn.
+                                span.answer_parts.clear()
                         if isinstance(event, TurnFailed):
                             span.set({"chatbot.turn.status": "failed"})
                             span.error(event.message, event.code)

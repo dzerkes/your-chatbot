@@ -46,6 +46,7 @@ class TraceSpan:
     def __init__(self, span: Span) -> None:
         self.span = span
         self.failed = False
+        self.answer_parts: list[str] = []
 
     def set(self, attributes: Attributes) -> None:
         if self.span.is_recording():
@@ -111,11 +112,16 @@ class TraceSpan:
 
 class Tracing:
     def __init__(
-        self, provider: TracerProvider | None = None, *, environment: str = "local"
+        self,
+        provider: TracerProvider | None = None,
+        *,
+        environment: str = "local",
+        capture_content: bool = False,
     ) -> None:
         self._provider = provider
         self._tracer = provider.get_tracer("chatbot", "0.1.0") if provider is not None else None
         self.environment = environment
+        self.capture_content = capture_content and provider is not None
         self._attributes: ContextVar[Attributes | None] = ContextVar(
             "chatbot_trace_attributes", default=None
         )
@@ -146,7 +152,9 @@ class Tracing:
             shutdown_on_exit=False,
         )
         provider.add_span_processor(BatchSpanProcessor(exporter))
-        return cls(provider, environment=settings.app_env)
+        return cls(
+            provider, environment=settings.app_env, capture_content=settings.tracing_capture_content
+        )
 
     async def aclose(self) -> None:
         if self._provider is not None:
@@ -183,7 +191,7 @@ class Tracing:
                 span.set({"chatbot.latency_ms": (monotonic() - started) * 1000})
 
     @contextmanager
-    def turn(self, turn: Turn, user: User) -> Iterator[TraceSpan]:
+    def turn(self, turn: Turn, user: User, question: str) -> Iterator[TraceSpan]:
         if not self.enabled:
             yield TraceSpan(INVALID_SPAN)
             return
@@ -215,6 +223,20 @@ class Tracing:
                             "chatbot.cost_usd": float(turn.cost_usd),
                         }
                     )
+                    if self.capture_content:
+                        answer = "".join(active.answer_parts)
+                        content = {
+                            "langfuse.observation.input": question,
+                            "langfuse.observation.output": answer,
+                        }
+                        active.set(content)
+                        session.set(
+                            {
+                                **content,
+                                "langfuse.trace.input": question,
+                                "langfuse.trace.output": answer,
+                            }
+                        )
                     if active.failed:
                         session.error("Turn failed", "turn_failed")
         finally:
@@ -235,17 +257,21 @@ class Tracing:
             "langfuse.observation.type": "tool",
             "gen_ai.tool.name": call.name,
             "gen_ai.tool.call.id": call.id,
-            "langfuse.observation.input": json.dumps(call.arguments, ensure_ascii=False),
         }
+        if self.capture_content:
+            attributes["langfuse.observation.input"] = json.dumps(
+                call.arguments, ensure_ascii=False
+            )
         with self.span(f"tool:{call.name}", attributes) as span:
             try:
                 result = await registry.execute(call, context)
             except ToolError:
                 span.set({"chatbot.tool.result_bytes": 0, "chatbot.tool.is_error": True})
                 raise
-            size = len(
-                json.dumps(result.content, ensure_ascii=False, separators=(",", ":")).encode()
-            )
+            output = json.dumps(result.content, ensure_ascii=False, separators=(",", ":"))
+            size = len(output.encode())
+            if self.capture_content:
+                span.set({"langfuse.observation.output": output})
             span.set({"chatbot.tool.result_bytes": size, "chatbot.tool.is_error": result.is_error})
             if result.is_error:
                 span.error("Tool returned an error result", "tool_error")
@@ -273,7 +299,10 @@ class TracedProvider:
             "chatbot.cost_usd": 0.0,
             "chatbot.cost_calculated": False,
         }
+        if self._tracing.capture_content:
+            attributes["langfuse.observation.input"] = request.model_dump_json()
         with self._tracing.span("llm", attributes) as span:
+            calls: list[ToolUse] = []
             started = monotonic()
             first_text = True
             served: str | None = None
@@ -294,4 +323,20 @@ class TracedProvider:
                     elif isinstance(event, LLMTextDelta) and event.text and first_text:
                         span.set({"chatbot.time_to_first_token_ms": (monotonic() - started) * 1000})
                         first_text = False
+                    if self._tracing.capture_content:
+                        if isinstance(event, LLMTextDelta):
+                            span.answer_parts.append(event.text)
+                        elif isinstance(event, LLMToolCall):
+                            calls.append(event.tool_use)
                     yield event
+            if self._tracing.capture_content:
+                output = "".join(span.answer_parts)
+                if calls:
+                    output = json.dumps(
+                        {
+                            "text": output,
+                            "tool_calls": [call.model_dump(mode="json") for call in calls],
+                        },
+                        ensure_ascii=False,
+                    )
+                span.set({"langfuse.observation.output": output})
