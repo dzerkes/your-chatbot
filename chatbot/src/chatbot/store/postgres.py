@@ -325,6 +325,7 @@ class PostgresStore:
     async def export_next_feedback(self, send: SendScore) -> bool:
         async with self._pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             # Hold only the selected feedback row while delivering its current revision.
+            # For update of f locks that feedback row, but not the turn or session, so workers exporting other feedback can be exported concurrently.
             await cur.execute("""
                 SELECT f.turn_id, f.rating, f.comment, f.created_at, t.trace_id FROM feedback f
                 JOIN turns t ON t.id=f.turn_id WHERE f.next_export_at <= now()

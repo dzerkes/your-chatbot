@@ -64,6 +64,8 @@ class InMemoryUserMemoryStore:
     ) -> tuple[Memory, bool]:
         async with self._lock:
             for owner, memory in self._rows.values():
+                # casefold is for comparing Unicode strings in a case-insensitive way; lower() 
+                # is not sufficient for english text always.
                 if owner == user_id and memory.fact.casefold() == fact.casefold():
                     return memory, False
             memory = Memory(

@@ -18,7 +18,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-
+# DomainModel matters because it rejects typos or columns 
+# we don't want to store in the database. 
+# It also ensures that the data is serializable and can be validated. 
+# It matters because the data comes from outside. From the body of PUT .../feedback request.
+# An invalid one is rejected before save_feedback runs.
 class FeedbackInput(DomainModel):
     rating: Literal["up", "down"]
     comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
