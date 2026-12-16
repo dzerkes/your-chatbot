@@ -47,6 +47,7 @@ class ModelPrice(TokenRates):
     long_context: LongContextRates | None = None
 
     def cost(self, usage: Usage) -> Decimal:
+        # Providers bill the whole call at the long-context rates, not just the excess tokens.
         if self.long_context and usage.input_tokens > self.long_context.above_input_tokens:
             return self.long_context.cost(usage)
         return super().cost(usage)
