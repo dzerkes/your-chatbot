@@ -95,7 +95,9 @@ class Summarizer:
         *,
         on_usage: Callable[[LLMUsage], None] | None = None,
     ) -> tuple[SessionSummary, Usage]:
-        """Report billable usage as it arrives, even if the summary later fails."""
+        """Report billable usage as it arrives, even if the summary later fails.
+        The turns is the result of due() which is called in agent.py before calling
+        summarize()."""
         if not turns:
             raise ValueError("Nothing to summarize")
         parts = []

@@ -13,6 +13,7 @@ __all__ = ["ContextBuilder", "SessionSummary", "build_context_builder"]
 def build_context_builder(
     settings: Settings, *, counter: TokenCounter | None = None
 ) -> ContextBuilder:
+    # strategy is a tuple because it is immutable and no one can change it.
     strategy = settings.context_strategy
     if strategy == ("full",):
         return FullContextBuilder(settings.context_max_input_tokens, counter=counter)
@@ -25,4 +26,4 @@ def build_context_builder(
         keep_last_turns=settings.context_keep_last_turns,
         max_input_tokens=settings.context_max_input_tokens,
         counter=counter,
-    )
+    )  
